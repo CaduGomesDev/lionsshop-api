@@ -1,22 +1,26 @@
 import { MongoMemoryServer } from 'mongodb-memory-server';
-import type { Db } from 'mongodb';
-import type { Express } from 'express';
+import { createApp } from '../../src/app';
+import { buildContainer } from '../../src/container';
+import { connectMongo } from '../../src/shared/infra/mongo';
+import type { Clock, Mailer } from '../../src/shared/application/ports';
 
-export async function startTestApp() {
+export async function startTestApp(opts: { clock?: Clock } = {}) {
   const mongo = await MongoMemoryServer.create();
-  process.env.MONGO_URL = mongo.getUri();
-  process.env.DB_NAME = 'lionsshop_test';
+  const { client, db } = await connectMongo(mongo.getUri(), 'lionsshop_test');
 
-  const { app, getDb } = await import('../../src/app');
-  const db: Db = await getDb();
+  const emails: { to: string; subject: string }[] = [];
+  const mailer: Mailer = { send: async (to, subject) => void emails.push({ to, subject }) };
 
   return {
-    app: app as Express,
+    app: createApp(buildContainer(db, { mailer, clock: opts.clock })),
     db,
+    emails,
     async reset() {
+      emails.length = 0;
       for (const c of await db.collections()) await c.deleteMany({});
     },
     async stop() {
+      await client.close();
       await mongo.stop();
     },
   };
