@@ -1,108 +1,79 @@
 # LionsShop API
 
-Projeto base do PBL do módulo **Estruturando Projetos Node.js com DDD**.
-
-A LionsShop é uma loja on-line de produtos para devs. A API de pedidos começou como um protótipo de fim de semana e foi crescendo sem planejamento: hoje **tudo está em um único arquivo, `src/app.ts`**, com rotas, regras de negócio e acesso ao banco misturados. Não há nenhum teste automatizado e ninguém tem coragem de mexer no código.
-
-Ela funciona. O seu trabalho é deixá-la fácil de manter e de evoluir.
+API de pedidos da LionsShop, a loja on-line de produtos para devs. Ela começou com tudo num único `app.ts` e eu reorganizei o projeto com DDD, separando os contextos de negócio, as camadas e os testes.
 
 ## Como rodar
 
-Pré-requisitos: **Node.js 20+** e **Docker** (ou uma conta gratuita no MongoDB Atlas).
+Precisa de **Node.js 20+** e **Docker** (ou de um MongoDB no Atlas, com a URL em `MONGO_URL`).
 
 ```bash
 npm install
 cp .env.example .env
-docker compose up -d     # sobe o MongoDB na porta 27017
-npm run seed             # cria produtos e clientes de exemplo e imprime os ids
-npm run dev              # API em http://localhost:3000
+docker compose up -d   # MongoDB na porta 27017
+npm run seed           # produtos, clientes e os cupons LIONS10 e BLACKFRIDAY
+npm run dev            # http://localhost:3000
 ```
 
-Sem Docker: crie um cluster gratuito no [MongoDB Atlas](https://www.mongodb.com/atlas) e coloque a connection string em `MONGO_URL`, no arquivo `.env`.
+Para os testes não é preciso Docker, porque eles sobem um Mongo em memória:
 
-O arquivo `requests.http` tem exemplos de todas as rotas. Ele pode ser executado direto do VS Code com a extensão REST Client.
+```bash
+npm test
+```
 
-## O que a API faz hoje
+O `requests.http` tem exemplos de todas as rotas.
 
-| Método | Rota | O que faz |
-| --- | --- | --- |
-| POST | `/products` | Cadastra um produto |
-| GET | `/products?q=` | Lista produtos (com busca opcional por nome) |
-| PATCH | `/products/:id/stock` | Ajusta o estoque de um produto |
-| POST | `/customers` | Cadastra um cliente |
-| GET | `/customers/:id` | Busca um cliente |
-| PUT | `/customers/:id` | Atualiza nome e e-mail de um cliente |
-| POST | `/orders` | Cria um pedido |
-| GET | `/orders` | Lista todos os pedidos |
-| GET | `/orders/:id` | Detalha um pedido |
-| PATCH | `/orders/:id/ship` | Marca um pedido como enviado |
-| GET | `/reports/revenue` | Relatório de faturamento |
+## Estrutura
 
-## Regras de negócio atuais
+```
+src/
+├── modules/
+│   ├── catalog/     produtos e estoque
+│   ├── customers/   clientes (e-mail único, VIP)
+│   ├── coupons/     cupons cadastrados
+│   └── orders/      pedidos, cancelamento, faturamento
+│       ├── domain/        entidades e regras (sem Express e sem Mongo)
+│       ├── application/   casos de uso
+│       └── infra/         repositório Mongo e rotas HTTP
+├── shared/          erros do domínio, portas (Mailer, Clock), Mongo, tratamento de erro
+├── container.ts     monta as dependências e injeta cada uma pelo construtor
+├── app.ts           Express
+└── main.ts          ponto de entrada
+```
 
-É assim que o time de negócio descreve a loja. Use estas frases para montar a linguagem ubíqua do projeto.
+Todos os módulos seguem as mesmas três pastas. O domínio só conhece interfaces (`OrderRepository`, `Mailer`...), e as implementações concretas são ligadas em um único lugar, o `container.ts`. Por isso os testes unitários trocam o banco por repositórios em memória sem precisar mudar nenhuma linha dos casos de uso.
 
-- Um produto tem nome, preço e estoque. O estoque nunca pode ficar negativo.
-- Um cliente tem nome e e-mail, e o e-mail é único. Alguns clientes são VIP.
-- Um pedido precisa ter pelo menos um item, e cada item precisa de quantidade maior que zero e de estoque disponível.
-- Existem dois cupons: `LIONS10` (10% de desconto) e `BLACKFRIDAY` (30% de desconto).
-- Clientes VIP ganham mais 5% de desconto, aplicado depois do cupom.
-- Ao criar um pedido, o estoque dos produtos é reduzido e o cliente recebe um e-mail de confirmação.
-- Todo pedido nasce pendente. Só pedidos pendentes podem ser enviados, e o cliente recebe um e-mail quando o pedido sai para entrega.
-- O relatório de faturamento mostra quantos pedidos válidos existem e quanto a loja faturou com eles.
+## Linguagem do domínio
 
-## A missão
-
-1. **Mapear:** identificar a linguagem ubíqua, as entidades e as regras do domínio.
-2. **Reorganizar:** criar a estrutura de pastas por módulo de negócio (`src/modules/<contexto>`).
-3. **Separar:** dividir o código em camadas de domínio, aplicação e infraestrutura, com injeção de dependências.
-4. **Evoluir:** implementar os novos casos de uso, com testes.
-
-> Dica: antes de mover qualquer código, escreva testes de integração com supertest que garantam o comportamento atual da API. Jest, ts-jest e supertest já estão instalados (`npm test`). Assim você refatora sem medo de quebrar o que funciona.
-
-## Novos casos de uso
-
-### 1. Cancelar pedido
-
-`PATCH /orders/:id/cancel`
-
-- Só pedidos pendentes podem ser cancelados. Um pedido enviado não pode ser cancelado.
-- Os itens do pedido voltam para o estoque.
-- O cliente recebe um e-mail avisando do cancelamento.
-- Pedidos cancelados não entram no relatório de faturamento.
-
-### 2. Aplicar cupom
-
-Os cupons deixam de ficar fixos no código e passam a ser cadastrados.
-
-- `POST /coupons` cadastra um cupom com código, percentual de desconto e data de validade.
-- Um cupom só pode ser usado dentro da validade.
-- Cada cliente pode usar o mesmo cupom apenas uma vez.
-- A regra de desconto VIP continua valendo.
-
-### 3. Listar pedidos do cliente
-
-`GET /customers/:id/orders`
-
-- Retorna os pedidos do cliente, do mais recente para o mais antigo, com o status e o total de cada um.
-
-## Critérios de avaliação
-
-| Critério | O que vamos observar |
+| Termo | Significado |
 | --- | --- |
-| Separação de camadas | Domínio sem dependência de framework ou banco |
-| Organização por módulo | Pastas refletem os contextos de negócio |
-| Injeção de dependências | Casos de uso recebem dependências pelo construtor |
-| Novos casos de uso | Cancelar pedido, aplicar cupom e listar pedidos funcionando |
-| Testes | Casos de uso testados com Jest |
-| README | Explica a estrutura e como rodar o projeto |
+| **Produto** | nome, preço e estoque; o estoque nunca fica negativo |
+| **Cliente** | nome e e-mail único (sempre em minúsculas); pode ser **VIP** |
+| **Cupom** | código, % de desconto e validade; cada cliente usa cada cupom uma vez |
+| **Pedido** | pelo menos um item; nasce **PENDENTE** e vai para **ENVIADO** ou **CANCELADO** |
+| **Total** | subtotal, depois o desconto do cupom, depois mais 5% se o cliente for VIP |
+| **Faturamento** | soma do total dos pedidos que não foram cancelados |
+
+## O que mudou
+
+**Rotas novas**
+- `PATCH /orders/:id/cancel` cancela um pedido. Só funciona se ele estiver pendente; os itens voltam ao estoque e o cliente recebe um e-mail.
+- `POST /coupons` cadastra um cupom: `{ "code": "NATAL25", "discountPercent": 25, "expiresAt": "2026-12-25" }`.
+- `GET /customers/:id/orders` lista os pedidos do cliente, do mais novo ao mais antigo, com status e total.
+
+**Decisões que tomei pelo caminho**
+- Escrevi os testes de integração (supertest) **antes** de mexer no código, em cima do `app.ts` original. Eles continuaram passando depois da refatoração, sem alterar nenhuma asserção.
+- O relatório de faturamento recalculava o valor pelos itens e ignorava o BLACKFRIDAY e o desconto VIP. Passei a somar o total que o cliente realmente pagou.
+- Se o pedido que usou um cupom for cancelado, o cliente pode usar o cupom de novo.
+- Ao editar um cliente, o e-mail também é salvo em minúsculas e continua único (era um TODO no código antigo).
+- Um id malformado na URL agora devolve 404, em vez de erro 500.
+- Todas as mensagens de erro usam a chave `error` (antes havia `erro` e `error` misturados).
+- No banco, o status continua numérico (1, 2, 3), então os dados que já existiam continuam valendo.
 
 ## Scripts
 
 | Comando | O que faz |
 | --- | --- |
-| `npm run dev` | Sobe a API com recarga automática |
-| `npm run build` | Compila o TypeScript para `dist/` |
-| `npm start` | Roda a versão compilada |
-| `npm run seed` | Limpa o banco e cria dados de exemplo |
-| `npm test` | Roda os testes com Jest |
+| `npm run dev` | API com recarga automática |
+| `npm run build` / `npm start` | compila para `dist/` e roda |
+| `npm run seed` | limpa o banco e cria os dados de exemplo |
+| `npm test` | testes unitários e de integração |

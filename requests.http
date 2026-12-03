@@ -60,3 +60,15 @@ PATCH {{baseUrl}}/orders/{{orderId}}/ship
 
 ### Relatório de faturamento
 GET {{baseUrl}}/reports/revenue
+
+### Cadastrar cupom
+POST {{baseUrl}}/coupons
+Content-Type: application/json
+
+{ "code": "NATAL25", "discountPercent": 25, "expiresAt": "2026-12-25" }
+
+### Cancelar pedido (só pendentes)
+PATCH {{baseUrl}}/orders/{{orderId}}/cancel
+
+### Pedidos de um cliente
+GET {{baseUrl}}/customers/{{customerId}}/orders
